@@ -1,0 +1,808 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Forum API",
+    "version": "1.0.0",
+    "description": "REST API for user authentication, discussion threads, and comments."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5000",
+      "description": "Local development server. Configure HOST and PORT in the environment."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Basic server status."
+    },
+    {
+      "name": "Users",
+      "description": "User registration."
+    },
+    {
+      "name": "Authentications",
+      "description": "Login, refresh access tokens, and logout."
+    },
+    {
+      "name": "Threads",
+      "description": "Create and read forum threads."
+    },
+    {
+      "name": "Comments",
+      "description": "Add comments to threads and soft-delete owned comments."
+    }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Check the API",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "The server is responding.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["value"],
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "example": "Hello World!"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users": {
+      "post": {
+        "tags": ["Users"],
+        "summary": "Register a user",
+        "description": "Registers a user with a unique username. Passwords are hashed before being stored and are not returned.",
+        "operationId": "registerUser",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterUserRequest"
+              },
+              "example": {
+                "username": "sample_user",
+                "password": "your-password",
+                "fullname": "Sample User"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User registered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterUserResponse"
+                },
+                "example": {
+                  "status": "success",
+                  "data": {
+                    "addedUser": {
+                      "id": "user-abc123",
+                      "username": "sample_user",
+                      "fullname": "Sample User"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/authentications": {
+      "post": {
+        "tags": ["Authentications"],
+        "summary": "Log in",
+        "description": "Verifies the user's credentials, returns access and refresh JWTs, and stores the refresh token.",
+        "operationId": "login",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              },
+              "example": {
+                "username": "sample_user",
+                "password": "your-password"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Login succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "put": {
+        "tags": ["Authentications"],
+        "summary": "Refresh an access token",
+        "description": "Verifies a refresh token and returns a new access token.",
+        "operationId": "refreshAccessToken",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenRequest"
+              },
+              "example": {
+                "refreshToken": "<refresh-token>"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Access token refreshed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Authentications"],
+        "summary": "Log out",
+        "description": "Deletes an active refresh token from the database so it cannot be used again.",
+        "operationId": "logout",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenRequest"
+              },
+              "example": {
+                "refreshToken": "<refresh-token>"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Refresh token revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/threads": {
+      "post": {
+        "tags": ["Threads"],
+        "summary": "Create a thread",
+        "description": "Creates a thread owned by the authenticated user. The owner ID and username are taken from the access token.",
+        "operationId": "createThread",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateThreadRequest"
+              },
+              "example": {
+                "title": "A discussion",
+                "body": "What would you like to discuss?"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Thread created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateThreadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/threads/{threadId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ThreadId"
+        }
+      ],
+      "get": {
+        "tags": ["Threads"],
+        "summary": "Get a thread",
+        "description": "Returns the thread and its comments. Deleted comments remain visible with their content replaced by `**komentar telah dihapus**`.",
+        "operationId": "getThread",
+        "responses": {
+          "200": {
+            "description": "Thread retrieved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetThreadResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/threads/{threadId}/comments": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ThreadId"
+        }
+      ],
+      "post": {
+        "tags": ["Comments"],
+        "summary": "Add a comment",
+        "description": "Adds a comment to an existing thread. Comment author details are taken from the access token.",
+        "operationId": "createComment",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCommentRequest"
+              },
+              "example": {
+                "content": "My contribution to the discussion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Comment added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCommentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "404": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/threads/{threadId}/comments/{commentId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ThreadId"
+        },
+        {
+          "$ref": "#/components/parameters/CommentId"
+        }
+      ],
+      "delete": {
+        "tags": ["Comments"],
+        "summary": "Delete your comment",
+        "description": "Soft-deletes a comment owned by the authenticated user. The comment remains in thread history with its content replaced by a deletion notice.",
+        "operationId": "deleteComment",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Comment soft-deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutResponse"
+                },
+                "example": {
+                  "status": "success"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ClientError"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Use the accessToken returned by POST /authentications."
+      }
+    },
+    "parameters": {
+      "ThreadId": {
+        "name": "threadId",
+        "in": "path",
+        "required": true,
+        "description": "Unique thread ID.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "thread-abc123"
+      },
+      "CommentId": {
+        "name": "commentId",
+        "in": "path",
+        "required": true,
+        "description": "Unique comment ID.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "comment-abc123"
+      }
+    },
+    "schemas": {
+      "RegisterUserRequest": {
+        "type": "object",
+        "required": ["username", "password", "fullname"],
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 50,
+            "pattern": "^[A-Za-z0-9_]+$",
+            "description": "Username may contain letters, numbers, and underscores only."
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "fullname": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["username", "password"],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
+      },
+      "RefreshTokenRequest": {
+        "type": "object",
+        "required": ["refreshToken"],
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "description": "Refresh JWT returned by POST /authentications."
+          }
+        }
+      },
+      "CreateThreadRequest": {
+        "type": "object",
+        "required": ["title", "body"],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateCommentRequest": {
+        "type": "object",
+        "required": ["content"],
+        "properties": {
+          "content": {
+            "type": "string"
+          }
+        }
+      },
+      "RegisteredUser": {
+        "type": "object",
+        "required": ["id", "username", "fullname"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "user-abc123"
+          },
+          "username": {
+            "type": "string"
+          },
+          "fullname": {
+            "type": "string"
+          }
+        }
+      },
+      "AddedThread": {
+        "type": "object",
+        "required": ["id", "title", "owner"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "description": "ID of the user who created the thread."
+          }
+        }
+      },
+      "AddedComment": {
+        "type": "object",
+        "required": ["id", "content", "owner"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "description": "ID of the user who created the comment."
+          }
+        }
+      },
+      "ThreadComment": {
+        "type": "object",
+        "required": ["id", "username", "date", "content"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "content": {
+            "type": "string",
+            "description": "Deleted comments contain the deletion notice instead of the original text."
+          }
+        }
+      },
+      "Thread": {
+        "type": "object",
+        "required": ["id", "title", "body", "date", "username", "comments"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "username": {
+            "type": "string",
+            "description": "Username of the thread owner."
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadComment"
+            }
+          }
+        }
+      },
+      "RegisterUserResponse": {
+        "type": "object",
+        "required": ["status", "data"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["success"]
+          },
+          "data": {
+            "type": "object",
+            "required": ["addedUser"],
+            "properties": {
+              "addedUser": {
+                "$ref": "#/components/schemas/RegisteredUser"
+              }
+            }
+          }
+        }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "required": ["status", "data"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["success"]
+          },
+          "data": {
+            "type": "object",
+            "required": ["accessToken", "refreshToken"],
+            "properties": {
+              "accessToken": {
+                "type": "string"
+              },
+              "refreshToken": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "RefreshResponse": {
+        "type": "object",
+        "required": ["status", "data"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["success"]
+          },
+          "data": {
+            "type": "object",
+            "required": ["accessToken"],
+            "properties": {
+              "accessToken": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "CreateThreadResponse": {
+        "type": "object",
+        "required": ["status", "data"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["success"]
+          },
+          "data": {
+            "type": "object",
+            "required": ["addedThread"],
+            "properties": {
+              "addedThread": {
+                "$ref": "#/components/schemas/AddedThread"
+              }
+            }
+          }
+        }
+      },
+      "GetThreadResponse": {
+        "type": "object",
+        "required": ["status", "data"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["success"]
+          },
+          "data": {
+            "type": "object",
+            "required": ["thread"],
+            "properties": {
+              "thread": {
+                "$ref": "#/components/schemas/Thread"
+              }
+            }
+          }
+        }
+      },
+      "CreateCommentResponse": {
+        "type": "object",
+        "required": ["status", "data"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["success"]
+          },
+          "data": {
+            "type": "object",
+            "required": ["addedComment"],
+            "properties": {
+              "addedComment": {
+                "$ref": "#/components/schemas/AddedComment"
+              }
+            }
+          }
+        }
+      },
+      "LogoutResponse": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["success"]
+          }
+        }
+      },
+      "ClientErrorResponse": {
+        "type": "object",
+        "required": ["status", "message"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["fail"]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerErrorResponse": {
+        "type": "object",
+        "required": ["status", "message"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["error"]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "AuthenticationErrorResponse": {
+        "type": "object",
+        "description": "Hapi JWT authentication error response.",
+        "properties": {
+          "statusCode": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "responses": {
+      "ClientError": {
+        "description": "Invalid request, missing resource, or operation not allowed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ClientErrorResponse"
+            }
+          }
+        }
+      },
+      "AuthenticationRequired": {
+        "description": "Access token is missing, invalid, or expired.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationErrorResponse"
+            }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "Unexpected server error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ServerErrorResponse"
+            }
+          }
+        }
+      }
+    }
+  }
+}
